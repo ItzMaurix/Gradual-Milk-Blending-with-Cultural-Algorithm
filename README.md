@@ -193,6 +193,7 @@ El análisis con irace mostró que `pm` adaptativo **no aporta mejoras significa
 Proyecto GMB/
 ├── Makefile                    # reglas de compilación
 ├── README.md                   # este archivo
+├── .gitignore                  # binarios, .o, Rdata, CSVs regenerables
 ├── data/
 │   └── instances/              # instancias de prueba en formato AMPL-like
 │       ├── dist1/              # 47 instancias distribución 1 (.mcgb)
@@ -209,26 +210,34 @@ Proyecto GMB/
 │   └── utils/                  # utilidades (RNG, seed, timing)
 ├── scripts/
 │   ├── run_all.sh              # recolección de resultados por subset
-│   ├── tune.sh                 # (legacy) tuning manual por OFAT + grid 2D
-│   ├── compare_pm.sh           # comparación pm adaptativo vs pm fijo
-│   ├── compare_archive.sh      # comparación archive vs no-archive
-│   ├── wilcoxon_pm.py          # test estadístico pareado (Wilcoxon)
-│   └── plot.py                 # gráficas (bar chart, boxplots, convergencia)
+│   ├── gen_all_convergence.sh  # logs de convergencia (seed=1, todas las instancias)
+│   ├── plot.py                 # gráficas (bars, boxplots, pct, convergence, stats)
+│   ├── ca_vs_paper.py          # comparación CA vs paper GMB 2022 (dist1, 47 instancias)
+│   ├── compare_pm.sh           # (legacy) comparación pm adaptativo vs pm fijo
+│   └── compare_archive.sh      # (legacy) comparación archive vs no-archive
 ├── tuning/                     # escenario de irace
 │   ├── instances/              # 10 instancias de sintonización
 │   ├── parameters.txt          # 7 parámetros a sintonizar
 │   ├── scenario.txt            # escenario irace
 │   ├── target-runner.sh        # adaptador irace → gmb
-│   ├── pilot-run-v1/           # primer irace (11 params, descartado debido a que fue una tirada de prueba)
-│   └── final-run-v2/           # irace definitivo (7 params, config ganadora)
+│   ├── pilot-run-v1/           # primer irace (11 params, descartado — local, no trackeado)
+│   └── final-run-v2/           # irace definitivo (7 params, config ganadora en irace-stdout.txt)
 └── results/                    # salida de scripts/run_all.sh
-    ├── _archive/               # CSVs de iteraciones descartadas (evidencia)
     ├── dist1_raw.csv           # una fila por (instancia, seed)
     ├── dist1_summary.csv       # agregado por instancia
     ├── dist1_baselines.csv     # by_grade y greedy
     ├── dist2_*.csv             # idem para dist2
     ├── clusters_*.csv          # idem para clusters
-    └── cALL_*.csv              # idem para cALL
+    ├── cALL_*.csv              # idem para cALL
+    ├── wilcoxon_results.csv    # resultados del test de Wilcoxon (generado por plot.py)
+    ├── ca_vs_paper.csv         # comparativa vs paper (regenerable, no trackeado)
+    ├── conv_logs/              # logs de convergencia (regenerables, no trackeados)
+    └── plots/                  # gráficas (generadas por plot.py)
+        ├── bars/               # bar_<subset>.png — CA vs baselines por instancia
+        ├── boxplots/           # box_<subset>_<NN>.png + index.csv
+        ├── convergence/        # conv_<subset>_<inst>.png
+        ├── pct/                # pct_<subset>.png — % mejora vs baselines
+        └── stats/              # wilcoxon.png, summary_table.png
 ~~~
 
 Cada archivo de instancia sigue un formato **AMPL-like**. Los archivos `.txt` (dist2) y `.mcgb` (dist1, clusters, cALL) comparten la misma estructura:
@@ -404,35 +413,60 @@ SEED_START=1 SEED_END=2 ./scripts/run_all.sh dist2 2
 column -t -s',' results/dist2_summary.csv
 ~~~
 
+### scripts/gen_all_convergence.sh
+
+Genera un log de convergencia por instancia (seed=1, 1M de evaluaciones, `--log-every-1000-evals`) para los 4 subsets. Salida en `results/conv_logs/<subset>_<instancia>.log`.
+
+**Uso:**
+
+~~~bash
+./scripts/gen_all_convergence.sh
+~~~
+
+Tiempo estimado: ~5–8 min. Los `.log` resultantes son regenerables y están en `.gitignore`.
+
 ### scripts/plot.py
 
-Genera gráficas a partir de los CSVs de `results/`:
+Genera todas las gráficas a partir de los CSVs de `results/` y los logs de `results/conv_logs/`. Organiza la salida en subdirectorios:
 
-- Bar chart: CA vs by_grade vs greedy por subset.
-- Boxplots: distribución de profit por instancia.
-- Curvas de convergencia (requiere `--log-every-1000-evals`).
+| Subdirectorio | Contenido |
+|---------------|-----------|
+| `plots/bars/` | `bar_<subset>.png` — CA vs baselines por instancia |
+| `plots/boxplots/` | `box_<subset>_<NN>.png` + `index.csv` (chunks de 10 instancias) |
+| `plots/convergence/` | `conv_<subset>_<inst>.png` — curvas de convergencia |
+| `plots/pct/` | `pct_<subset>.png` — % mejora (CA avg vs baselines) |
+| `plots/stats/` | `wilcoxon.png`, `summary_table.png` |
+
+**Uso:**
 
 ~~~bash
 python3 scripts/plot.py
 ~~~
 
-Requiere `matplotlib`, `numpy`, `scipy`.
+Requiere `matplotlib`, `numpy`, `scipy`. También regenera `results/wilcoxon_results.csv`.
 
-### scripts/wilcoxon_pm.py
+### scripts/ca_vs_paper.py
 
-Test de Wilcoxon signed-rank pareado entre dos CSVs de resultados. Uso genérico:
+Genera la comparación del CA contra los resultados del paper de Paredes-Belmar et al. (2022) para las 47 instancias de `dist1`. Salida: `results/ca_vs_paper.csv` (regenerable, no trackeado).
+
+Incluye las tablas del paper (`B&C Z`, `ILS(10) Best Z%`, `ILS(20) Best Z%`) y calcula gaps del CA respecto al BKS (best known solution) y al B&C.
+
+**Uso:**
 
 ~~~bash
-python3 scripts/wilcoxon_pm.py results/<base>.csv results/<tratamiento>.csv
+python3 scripts/ca_vs_paper.py
 ~~~
+
+Requiere `results/dist1_raw.csv` generado previamente.
 
 ### scripts/compare_pm.sh y scripts/compare_archive.sh
 
-Scripts legacy usados durante el desarrollo para comparar variantes del algoritmo (pm adaptativo, archive). Se conservan como evidencia de las iteraciones de diseño. Los resultados crudos están en `results/_archive/`.
+Scripts **legacy** de la etapa de diseño (previo a irace), usados para comparar variantes del algoritmo:
 
-### scripts/tune.sh
+- `compare_pm.sh`: `pm` fijo vs `pm` adaptativo (`--adaptive-pm`).
+- `compare_archive.sh`: sin archive vs con archive (`--archive-size 5 --w-attract 1.5`).
 
-Script legacy de sintonización manual (OFAT + grid 2D) usado antes de adoptar irace. Se conserva por completitud.
+Ambos corren 5 instancias × 5 seeds y producen CSVs locales (`pm_*.csv`, `arch_*.csv`, fuera de `results/` por `.gitignore`). Se conservan como evidencia histórica del diseño, pero no forman parte del pipeline principal de experimentación (Fase 5 usa `run_all.sh`). Para retestear variantes, usar `run_all.sh` con variables de entorno.
 
 ---
 
@@ -460,10 +494,10 @@ La sintonización de los 7 hiperparámetros del CA se realizó con **irace** (It
 - **Presupuesto**: 5000 experiments (`maxExperiments` en `scenario.txt`).
 - **Cada experiment**: ~500 evaluaciones del algoritmo.
 
-### Features descartados
+### Features descartados en el tuning
 
-- **`pm` adaptativo**: `pm` variable según `gens_stalled`. Descartado empíricamente (0 de 5 élites lo activaron). Ver `results/_archive/pm_*.csv` para los datos de la comparación.
-- **`archive` en el primer irace**: el primer run piloto (11 parámetros) sugirió que el archive no aportaba; el run definitivo con rango focalizado confirmó que sí aporta (config 406 tiene `archive_size=3`).
+- **`pm` adaptativo**: `pm` variable según `gens_stalled`. Descartado empíricamente en el tuning v1.0 (0 de 5 élites lo activaron). Los CSVs crudos de esa comparación fueron eliminados del repo (eran evidencia descartada); los scripts legacy `scripts/compare_pm.sh` y `scripts/compare_archive.sh` se conservan como referencia.
+- **`archive` en el primer irace**: el primer run piloto (11 parámetros, en `tuning/pilot-run-v1/`, no trackeado) sugirió que el archive no aportaba; el run definitivo con rango focalizado confirmó que sí aporta (config 406 tiene `archive_size=3`).
 
 ### Reproducir la sintonización
 

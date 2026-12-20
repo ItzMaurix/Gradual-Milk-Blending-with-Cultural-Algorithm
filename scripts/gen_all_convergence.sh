@@ -4,7 +4,7 @@
 
 set -e
 
-cd "/mnt/c/OneDrive/Escritorio/IAA/Proyecto GMB"
+cd "$(dirname "$0")/.."
 
 OUT_DIR="results/conv_logs"
 mkdir -p "$OUT_DIR"

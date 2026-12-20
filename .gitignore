@@ -38,3 +38,15 @@ __pycache__/
 Ramos-Mauricio.zip
 Ramos-Mauricio/
 *.pdf
+
+# ===== Artifacts regenerables (comparativa vs paper / combinadas) =====
+results/ca_vs_paper.csv
+results/plots/conv_combined.png
+
+# ===== irace por-run (todos los runs, no solo el raíz) =====
+tuning/*/irace.Rdata
+tuning/*/irace-stdout.txt
+
+# ===== CSVs legacy de comparación (regenerables vía scripts) =====
+results/pm_*.csv
+results/arch_*.csv

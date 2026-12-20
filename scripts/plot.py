@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""plot.py v5 — Gráficas GMB (boxplots en chunks + notación normal en pct)."""
-
 import csv, os
 from collections import defaultdict
 
@@ -24,6 +22,10 @@ CONV_SELECTION = [
     ("cALL", "instanciacALL"),
 ]
 
+BAR_DIR  = os.path.join(PLOTS_DIR, "bars")
+CONV_DIR = os.path.join(PLOTS_DIR, "convergence")
+PCT_DIR  = os.path.join(PLOTS_DIR, "pct")
+STAT_DIR = os.path.join(PLOTS_DIR, "stats")
 
 def _path(n):
     return os.path.join(RESULTS_DIR, n)
@@ -130,7 +132,7 @@ def plot_bars():
         ax.set_title(f"CA (best) vs baselines — {LABEL[sub]}")
         ax.legend(fontsize=9); ax.grid(axis="y", ls="--", alpha=0.3)
         plt.tight_layout()
-        plt.savefig(_plot_path(f"bar_{sub}.png"), dpi=150, bbox_inches="tight")
+        plt.savefig(os.path.join(BAR_DIR,  f"bar_{sub}.png"), dpi=150, bbox_inches="tight")
         plt.close()
         print(f"  OK bar_{sub}.png")
 
@@ -225,7 +227,7 @@ def plot_pct():
         ax.set_title(title)
         ax.legend(fontsize=9); ax.grid(axis="y", ls="--", alpha=0.3)
         plt.tight_layout()
-        plt.savefig(_plot_path(f"pct_{sub}.png"), dpi=150, bbox_inches="tight")
+        plt.savefig(os.path.join(PCT_DIR,  f"pct_{sub}.png"), dpi=150, bbox_inches="tight")
         plt.close()
         print(f"  OK pct_{sub}.png")
 
@@ -246,7 +248,7 @@ def plot_conv():
         ax.xaxis.set_major_formatter(
             FuncFormatter(lambda x, _: f"{int(x/1000)}k" if x < 1e6 else f"{x/1e6:.1f}M"))
         plt.tight_layout()
-        plt.savefig(_plot_path(f"conv_{sub}_{_short(inst_name)}.png"),
+        plt.savefig(os.path.join(CONV_DIR, f"conv_{sub}_{_short(inst_name)}.png"),
                     dpi=150, bbox_inches="tight")
         plt.close()
         print(f"  OK conv_{sub}_{_short(inst_name)}.png")
@@ -302,9 +304,9 @@ def plot_wilcoxon():
     plt.suptitle("Wilcoxon signed-rank: CA (avg) vs baselines",
                  fontsize=13, fontweight="bold")
     plt.tight_layout()
-    plt.savefig(_plot_path("wilcoxon.png"), dpi=150, bbox_inches="tight")
+    plt.savefig(os.path.join(STAT_DIR, "wilcoxon.png"), dpi=150, bbox_inches="tight")
     plt.close(); print("  OK wilcoxon.png")
-    with open(_path("wilcoxon_results.csv"), "w", newline="") as f:
+    with open(os.path.join(STAT_DIR, "wilcoxon_results.csv"), "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["subset", "baseline", "n", "wins", "ties", "losses", "p"])
         w.writerows(rows)
@@ -341,11 +343,14 @@ def plot_summary_table():
         t[(0, j)].set_facecolor("#27ae60")
         t[(0, j)].set_text_props(color="white", fontweight="bold")
     plt.tight_layout()
-    plt.savefig(_plot_path("summary_table.png"), dpi=150, bbox_inches="tight")
+    plt.savefig(os.path.join(STAT_DIR, "summary_table.png"), dpi=150, bbox_inches="tight")
     plt.close(); print("  OK summary_table.png")
 
 
 if __name__ == "__main__":
+    for d in (PLOTS_DIR, BAR_DIR, BOX_DIR, CONV_DIR, PCT_DIR, STAT_DIR):
+        os.makedirs(d, exist_ok=True)
+
     os.makedirs(PLOTS_DIR, exist_ok=True)
     print(f"Generando gráficas en {PLOTS_DIR}/...")
     plot_bars()
