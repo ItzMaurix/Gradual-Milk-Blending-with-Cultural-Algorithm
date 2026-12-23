@@ -29,6 +29,7 @@ double pm_max: pm maximo (explorar)
 int stall_patience: generaciones sin mejora antes de llegar a pm_max
 int archive_size: capacidad del archive de infactibles (0 = desactivado)
 double w_attract: peso de atraccion para granjas del archive
+double w_domain: peso del termino de dominio en mutacion
 ***************************/
 struct CAConfig {
     int pop_size = 31;
@@ -50,6 +51,7 @@ struct CAConfig {
     int stall_patience = 20;
     int archive_size = 3;
     double w_attract = 2.10;
+    double w_domain = 0.5;
 };
 
 /*************************** 
@@ -70,6 +72,9 @@ set<int> archive_farms: union de todas las granjas en el archive (lookup rapido)
 int archive_size: capacidad maxima del archive
 double w_attract: peso de atraccion para granjas del archive
 <vector<unsigned char> circ_farm_present: bitmap de granjas presentes en el mejor actual (para influence)
+vector<vector<int>> domain_arc_freq: matriz densa (N+1)x(N+1) con frecuencia de arcos en el mejor de cada generacion
+int domain_max_freq: frecuencia maxima en domain_arc_freq (para influence)
+double w_domain: peso del termino de dominio en mutacion
 ***************************/
 struct Belief {
     Solution best_sol;
@@ -88,6 +93,9 @@ struct Belief {
     int archive_size = 0;
     double w_attract = 1.5;
     vector<unsigned char> circ_farm_present;
+    vector<vector<int>> domain_arc_freq;
+    int domain_max_freq = 0;
+    double w_domain = 0.5;
 };
 
 /*************************** 

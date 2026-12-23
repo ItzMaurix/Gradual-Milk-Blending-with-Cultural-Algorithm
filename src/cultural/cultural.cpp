@@ -134,47 +134,52 @@ const Instance& inst: la instancia
 const Belief& belief: creencias actuales
 const Route& r: ruta destino candidata
 const Farm& farm: granja que se intenta mover
-retorna: peso (0.3 si degrada, 2.0 si consistente con belief SC/ml, w_attract si en archive, 1.0 neutro)
+retorna: peso combinado (belief state x dominio)
 ***************************/
 static double influence_weight(const Instance& inst, const Belief& belief, const Route& r, const Farm& farm) {
     double vol = route_volume(inst, r);
     double sc = route_avg_sc(inst, r);
+    double base = 1.0;
 
-    // Si la ruta esta vacia, no hay degradacion posible
     if (vol < 1e-9) {
-        // Aun asi, boostear si la granja esta en el archive
-        if (belief.archive_farms.count(farm.id)) return belief.w_attract;
-        return 1.0;
-    }
+        // Ruta vacia: no hay degradacion posible
+        base = belief.archive_farms.count(farm.id) ? belief.w_attract : 1.0;
+    } else {
+        double new_vol = vol + farm.production;
+        double new_sc = (sc * vol + farm.sc_per_ml * farm.production) / new_vol;
+        int new_grade = classify_sc(inst, new_sc);
+        int old_grade = classify_sc(inst, sc);
 
-    double new_vol = vol + farm.production;
-    double new_sc = (sc * vol + farm.sc_per_ml * farm.production) / new_vol;
-    int new_grade = classify_sc(inst, new_sc);
-    int old_grade = classify_sc(inst, sc);
-
-    // Penalizar si degrada la ruta
-    if (new_grade > old_grade) return 0.3;
-
-    // Boostear si cae dentro del rango historico del grado
-    if (new_grade < 3 &&
-        (int)belief.grade_sc_max.size() > new_grade &&
-        belief.grade_sc_max[new_grade] > 0.0) {
-        if (new_sc <= belief.grade_sc_max[new_grade]) {
-            // Combinar con boost del archive si aplica
-            double base_w = 2.0;
-            if (belief.archive_farms.count(farm.id)) {
-                return max(base_w, belief.w_attract);
-            }
-            return base_w;
+        if (new_grade > old_grade) {
+            base = 0.3;
+        } else if (new_grade < 3 &&
+                   (int)belief.grade_sc_max.size() > new_grade &&
+                   belief.grade_sc_max[new_grade] > 0.0 &&
+                   new_sc <= belief.grade_sc_max[new_grade]) {
+            base = 2.0;
+            if (belief.archive_farms.count(farm.id))
+                base = max(base, belief.w_attract);
+        } else if (belief.archive_farms.count(farm.id)) {
+            base = belief.w_attract;
+        } else {
+            base = 1.0;
         }
     }
 
-    // Boostear si la granja esta en el archive (y no aplica lo anterior)
-    if (belief.archive_farms.count(farm.id)) {
-        return belief.w_attract;
+    // Termino de dominio: afinidad entre la granja movida y
+    // la ultima granja de la ruta destino (o deposito si esta vacia).
+    double domain_factor = 1.0;
+    if (!belief.domain_arc_freq.empty() && belief.domain_max_freq > 0) {
+        int last = r.farms.empty() ? 0 : r.farms.back();
+        int n = (int)belief.domain_arc_freq.size();
+        if (last >= 0 && last < n && farm.id >= 0 && farm.id < n) {
+            int freq = belief.domain_arc_freq[farm.id][last];
+            double norm = (double)freq / (double)belief.domain_max_freq;
+            domain_factor = 1.0 + belief.w_domain * norm;
+        }
     }
 
-    return 1.0;
+    return base * domain_factor;
 }
 
 // ===== Mutacion =====
@@ -191,14 +196,48 @@ static void mutate(const Instance& inst, Solution& s, const Belief& belief, doub
     if (random_double(0.0, 1.0) > pm) return;
 
     int op = random_int(0, 2);
-    if (op == 0) {
-        // Swap intra-ruta
+        if (op == 0) {
+        // Swap intra-ruta con bias por dominio (B3-op0)
         int k = random_int(0, inst.num_trucks - 1);
         auto& farms = s.routes[k].farms;
         if (farms.size() < 2) return;
-        int i = random_int(0, (int)farms.size() - 1);
-        int j = random_int(0, (int)farms.size() - 1);
-        if (i != j) swap(farms[i], farms[j]);
+        int n = (int)farms.size();
+        int i = random_int(0, n - 1);
+
+        // Elegir j con peso 1 + w_domain * M[fi][fj] / max_freq
+        vector<double> w(n, 0.0);
+        double sum_w = 0.0;
+        int fi = farms[i];
+        bool have_domain = !belief.domain_arc_freq.empty() && belief.domain_max_freq > 0;
+        int n_domain = have_domain ? (int)belief.domain_arc_freq.size() : 0;
+
+        for (int jj = 0; jj < n; jj++) {
+            if (jj == i) continue;
+            double bias = 1.0;
+            if (have_domain) {
+                int fj = farms[jj];
+                if (fi >= 0 && fi < n_domain && fj >= 0 && fj < n_domain) {
+                    int freq = belief.domain_arc_freq[fi][fj];
+                    double norm = (double)freq / (double)belief.domain_max_freq;
+                    bias = 1.0 + belief.w_domain * norm;
+                }
+            }
+            w[jj] = bias;
+            sum_w += bias;
+        }
+        if (sum_w < 1e-9) return;
+
+        double r = random_double(0.0, sum_w);
+        double acc = 0.0;
+        int j = -1;
+        for (int jj = 0; jj < n; jj++) {
+            if (jj == i) continue;
+            acc += w[jj];
+            if (r <= acc) { j = jj; break; }
+        }
+        if (j < 0) return;
+
+        swap(farms[i], farms[j]);
     }
     else if (op == 1) {
         // Mover granja entre rutas con influencia del belief
@@ -371,6 +410,9 @@ CAResult run_ca(const Instance& inst, const CAConfig& cfg) {
     Belief belief;
     belief.archive_size = cfg.archive_size;
     belief.w_attract = cfg.w_attract;
+    belief.w_domain = cfg.w_domain;
+    belief.domain_arc_freq.assign(inst.num_farms + 1, vector<int>(inst.num_farms + 1, 0));
+    belief.domain_max_freq = 0;
 
     // Inicializar best_metrics con vectores correctos y profit minimo
     // para que cualquier solucion real (incluso infactible) lo actualice.
@@ -427,6 +469,30 @@ CAResult run_ca(const Instance& inst, const CAConfig& cfg) {
         sort(order.begin(), order.end(), [&](int x, int y) {
             return better(metrics[x], metrics[y]);
         });
+
+        // Actualizar dominio con el mejor de la generacion actual
+        {
+            const Solution& gen_best = pop[order[0]];
+            for (const Route& r : gen_best.routes) {
+                if (r.farms.empty()) continue;
+                for (size_t idx = 0; idx + 1 < r.farms.size(); idx++) {
+                    int a = r.farms[idx], b = r.farms[idx + 1];
+                    belief.domain_arc_freq[a][b]++;
+                    belief.domain_arc_freq[b][a]++;
+                    if (belief.domain_arc_freq[a][b] > belief.domain_max_freq)
+                        belief.domain_max_freq = belief.domain_arc_freq[a][b];
+                }
+                int first = r.farms.front(), last = r.farms.back();
+                belief.domain_arc_freq[0][first]++;
+                belief.domain_arc_freq[first][0]++;
+                belief.domain_arc_freq[0][last]++;
+                belief.domain_arc_freq[last][0]++;
+                if (belief.domain_arc_freq[0][first] > belief.domain_max_freq)
+                    belief.domain_max_freq = belief.domain_arc_freq[0][first];
+                if (belief.domain_arc_freq[0][last] > belief.domain_max_freq)
+                    belief.domain_max_freq = belief.domain_arc_freq[0][last];
+            }
+        }
 
         vector<Solution> next_pop;
         vector<Metrics> next_metrics;

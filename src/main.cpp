@@ -132,7 +132,8 @@ int main(int argc, char** argv) {
              << "  --stall-patience n     Generaciones para llegar a pm_max (default 20)\n"
              << "  --stall-patience n     Generaciones para llegar a pm_max (default 20)\n"
              << "  --archive-size n       Tamano del archive de infactibles (default 0=off)\n"
-             << "  --w-attract val        Peso de atraccion para granjas del archive (default 1.5)\n";
+             << "  --w-attract val        Peso de atraccion para granjas del archive (default 1.5)\n"
+             << "  --w-domain val         Peso del termino de dominio en mutacion (default 0.5)\n";    
         return 1;
     }
 
@@ -151,6 +152,7 @@ int main(int argc, char** argv) {
     int stall_patience = 20;
     int archive_size = 3;
     double w_attract = 2.10;
+    double w_domain = 0.5;
 
     for (int i = 1; i < argc; i++) {
         string arg = argv[i];
@@ -176,6 +178,7 @@ int main(int argc, char** argv) {
         else if (arg == "--stall-patience" && i + 1 < argc) { stall_patience = stoi(argv[++i]); }
         else if (arg == "--archive-size" && i + 1 < argc) { archive_size = stoi(argv[++i]); }
         else if (arg == "--w-attract" && i + 1 < argc)    { w_attract = stod(argv[++i]); }
+        else if (arg == "--w-domain" && i + 1 < argc)     { w_domain = stod(argv[++i]); }
         else { instance_path = arg; }
     }
 
@@ -208,6 +211,7 @@ int main(int argc, char** argv) {
         cfg.stall_patience = stall_patience;
         cfg.archive_size = archive_size;
         cfg.w_attract = w_attract;
+        cfg.w_domain = w_domain;
         cfg.verbose_every = 100;
 
         if (cfg.adaptive_pm && cfg.pm_min >= cfg.pm_max) {
