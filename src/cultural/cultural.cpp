@@ -50,23 +50,65 @@ static int classify_sc(const Instance& inst, double sc) {
     return 2;
 }
 
-// ===== Crossover (Route-Based Crossover) =====
+/*************************** 
+bool better(const Metrics& a, const Metrics& b)
+const Metrics& a, b: dos soluciones a comparar
+retorna: true si a es lexicograficamente mejor que b por (feasible, profit)
+***************************/
+static bool better(const Metrics& a, const Metrics& b) {
+    if (a.feasible != b.feasible) return a.feasible;
+    return a.profit > b.profit;
+}
+
+// ===== Crossover =====
 
 /*************************** 
-Solution route_crossover(const Instance& inst, const Solution& a, const Solution& b)
+Solution route_crossover(const Instance& inst, const Solution& a, const Solution& b, const Belief& belief)
 const Instance& inst: la instancia
 const Solution& a: primer padre
 const Solution& b: segundo padre
-retorna: un hijo que hereda rutas de A y una ruta inyectada de B
+const Belief& belief: creencias (Circunstancial) para ponderar que ruta de b inyectar
+retorna: un hijo que hereda rutas de A y una ruta inyectada de B (sesgada al Circunstancial)
 ***************************/
-static Solution route_crossover(const Instance& inst, const Solution& a, const Solution& b) {
+static Solution route_crossover(const Instance& inst, const Solution& a, const Solution& b, const Belief& belief) {
     Solution child = a;
 
-    // Elegir una ruta de B que se intente inyectar en A
-    int k_b = random_int(0, inst.num_trucks - 1);
-    if (b.routes[k_b].farms.empty()) return child;
+    // Ponderar cada ruta de B por afinidad con el Circunstancial actual.
+    // Afinidad = cuantas granjas de la ruta ya aparecen en el mejor (Circunstancial).
+    vector<double> weights(inst.num_trucks, 0.0);
+    double total_w = 0.0;
+    bool have_circ = !belief.circ_farm_present.empty();
 
-    // El destino en A es una ruta aleatoria (distinta de k_b si se puede)
+    for (int k = 0; k < inst.num_trucks; k++) {
+        if (b.routes[k].farms.empty()) continue;
+        double w = 1.0;
+        if (have_circ) {
+            int matches = 0;
+            for (int f : b.routes[k].farms) {
+                if (f >= 0 && f < (int)belief.circ_farm_present.size() &&
+                    belief.circ_farm_present[f]) {
+                    matches++;
+                }
+            }
+            w = 1.0 + matches;
+        }
+        weights[k] = w;
+        total_w += w;
+    }
+
+    if (total_w < 1e-9) return child;
+
+    // Ruleta para elegir k_b
+    double r = random_double(0.0, total_w);
+    double acc = 0.0;
+    int k_b = -1;
+    for (int k = 0; k < inst.num_trucks; k++) {
+        acc += weights[k];
+        if (r <= acc) { k_b = k; break; }
+    }
+    if (k_b < 0) return child;
+
+    // El destino en A es una ruta aleatoria
     int k_a = random_int(0, inst.num_trucks - 1);
 
     // Sacar de child todas las granjas que vienen de b.routes[k_b]
@@ -211,13 +253,13 @@ static void mutate(const Instance& inst, Solution& s, const Belief& belief, doub
 int tournament_select(const vector<Metrics>& metrics, int k)
 const vector<Metrics>& metrics: metricas de la poblacion
 int k: tamano del torneo
-retorna: indice del ganador
+retorna: indice del ganador (comparacion lexicografica: feasible primero, luego profit)
 ***************************/
 static int tournament_select(const vector<Metrics>& metrics, int k) {
     int best = random_int(0, (int)metrics.size() - 1);
     for (int i = 1; i < k; i++) {
         int cand = random_int(0, (int)metrics.size() - 1);
-        if (metrics[cand].profit > metrics[best].profit) best = cand;
+        if (better(metrics[cand], metrics[best])) best = cand;
     }
     return best;
 }
@@ -236,7 +278,7 @@ retorna: nada
 static void update_belief(const Instance& inst, Belief& belief, const Solution& sol,
                           const Metrics& m, long long evals_used) {
     // --- Mejora global ---
-    if (m.profit > belief.best_metrics.profit) {
+    if (better(m, belief.best_metrics)) {
         belief.best_sol = sol;
         belief.best_metrics = m;
         belief.best_evals = evals_used;
@@ -261,6 +303,13 @@ static void update_belief(const Instance& inst, Belief& belief, const Solution& 
         for (int g = 0; g < 3; g++) {
             if (!seen[g]) { belief.grade_sc_min[g] = 0.0; belief.grade_sc_max[g] = 0.0; }
         }
+
+        // Actualizar circ_farm_present
+        belief.circ_farm_present.assign(inst.num_farms + 1, 0);
+        for (const Route& r : sol.routes) {
+            for (int f : r.farms) belief.circ_farm_present[f] = 1;
+        }
+
     } else {
         belief.evals_since_improve++;
     }
@@ -376,7 +425,7 @@ CAResult run_ca(const Instance& inst, const CAConfig& cfg) {
         vector<int> order(pop.size());
         for (int i = 0; i < (int)order.size(); i++) order[i] = i;
         sort(order.begin(), order.end(), [&](int x, int y) {
-            return metrics[x].profit > metrics[y].profit;
+            return better(metrics[x], metrics[y]);
         });
 
         vector<Solution> next_pop;
@@ -396,7 +445,7 @@ CAResult run_ca(const Instance& inst, const CAConfig& cfg) {
             int p2 = tournament_select(metrics, cfg.tour_k);
             Solution child;
             if (random_double(0.0, 1.0) < cfg.pc) {
-                child = route_crossover(inst, pop[p1], pop[p2]);
+                child = route_crossover(inst, pop[p1], pop[p2], belief);
             } else {
                 child = pop[p1];
             }

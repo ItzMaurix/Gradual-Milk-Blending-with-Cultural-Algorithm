@@ -68,6 +68,8 @@ vector<Solution> infeasible_archive: top-N soluciones infactibles por profit
 vector<Metrics> infeasible_archive_metrics: metricas de cada solucion del archive
 set<int> archive_farms: union de todas las granjas en el archive (lookup rapido)
 int archive_size: capacidad maxima del archive
+double w_attract: peso de atraccion para granjas del archive
+<vector<unsigned char> circ_farm_present: bitmap de granjas presentes en el mejor actual (para influence)
 ***************************/
 struct Belief {
     Solution best_sol;
@@ -85,6 +87,7 @@ struct Belief {
     set<int> archive_farms;
     int archive_size = 0;
     double w_attract = 1.5;
+    vector<unsigned char> circ_farm_present;
 };
 
 /*************************** 
